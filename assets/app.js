@@ -85,7 +85,7 @@ const UI={
   view:'dashboard',
   vocabMode:'due', vocabQueue:[], vocabIdx:0, vocabRevealed:false, vocabDone:0,
   flash:null, flashTick:null,
-  wordbank:{list:'all',unit:'all',tier:'all',status:'all',q:'',page:0},
+  wordbank:{list:'all',unit:'all',tier:'all',status:'all',q:'',sort:'shuffle',page:0},
   sceneId:null, sceneLine:0, sceneWord:null, sceneShowCn:true, sceneStep:false,
   drillFilter:{mode:'smart',section:'all',topic:'all',diff:'all'}, drillQueue:[], drillIdx:0, drillAnswered:false, drillSelected:null,
   exam:null, examResult:null, examTick:null,
@@ -400,7 +400,10 @@ function renderWordbank(){
   const mastered=G.vocab.filter(v=>vocabStatus(v)==='mastered').length;
   const learning=G.vocab.filter(v=>vocabStatus(v)==='learning').length;
   const fresh=total-mastered-learning;
-  let list=G.vocab;
+  let list;
+  if(F.sort==='alpha') list=G.vocab.slice().sort((a,b)=>a.word.localeCompare(b.word));
+  else if(F.sort==='mastered') list=G.vocab.slice().sort((a,b)=>(ST.vocab[b.id]?ST.vocab[b.id].box:0)-(ST.vocab[a.id]?ST.vocab[a.id].box:0));
+  else list=mixNoAlphaCluster(G.vocab.map(v=>v.id),20261225).map(vocabById);
   if(F.list!=='all') list=list.filter(v=>v.list===Number(F.list));
   if(F.unit!=='all') list=list.filter(v=>v.unit===Number(F.unit));
   if(F.tier!=='all') list=list.filter(v=>v.tier===F.tier);
@@ -436,6 +439,7 @@ function renderWordbank(){
       ${sel('wbUnit',F.unit,unitOpts)}
       ${sel('wbTier',F.tier,[['all','全部卡型'],['core','精讲卡（100）'],['ext','核心卡']])}
       ${sel('wbStatus',F.status,[['all','全部状态'],['new','未学'],['learning','学习中'],['mastered','已掌握']])}
+      ${sel('wbSort',F.sort,[['shuffle','乱序混排（默认）'],['alpha','按字母序'],['mastered','按掌握度']])}
       <input id="wbQuery" type="search" class="btn btn-sm" style="min-width:180px" placeholder="搜单词 / 中义 / 英义" value="${esc(F.q)}">
       ${F.list!=='all'||F.unit!=='all'||F.tier!=='all'||F.status!=='all'||F.q?`<button class="btn btn-sm" id="wbReset">重置</button>`:''}
       ${F.list!=='all'?`<a class="btn btn-primary btn-sm" href="#/vocab?mode=${F.list}">背 List ${F.list} →</a>`:''}
@@ -491,7 +495,8 @@ function renderScenes(){
     </div>
     <div class="scene-side">
       ${panelHTML}
-      <div class="card"><div class="card-title-row"><h3>本集词汇（按台词顺序）</h3><span class="tag q">${sceneMasteredCount(s)} / ${s.words.length} 已掌握</span></div>
+      <div class="card"><div class="card-title-row"><h3>本集词汇（乱序打散）</h3><span class="tag q">${sceneMasteredCount(s)} / ${s.words.length} 已掌握</span></div>
+        <p style="font-size:11.5px;color:var(--faint);margin:0 0 8px">每集按真实单词首字母打散编排，相邻词不同字母，不按 A→Z 排列</p>
         <div class="scene-word-list">${order.map((w,i)=>{ const v=vocabById(w); const m=ST.vocab[w]&&ST.vocab[w].box>=3; return `<button class="scene-word-item ${UI.sceneWord===w?'active':''}" data-scene-word="${w}"><span>${i+1}</span><b>${esc(v.word)}</b><small>${esc(v.def)}</small>${m?'<em>✓</em>':''}</button>`; }).join('')}</div>
       </div>
     </div>
@@ -520,9 +525,9 @@ function renderSceneWordPanel(v,s){
 function renderSceneList(){
   const total=SCENES.length, done=SCENES.filter(s=>sceneMasteredCount(s)===s.words.length).length;
   return `<div class="page-head"><h1 class="page-title">情景词场 · 在剧情里记单词</h1>
-    <p class="page-sub">15 集连续对话覆盖全部 ${G.vocab.length} 个 GRE 词 · 像看剧一样读台词，点高亮词看释义并直接记入复习进度</p></div>
+    <p class="page-sub">15 集连续对话覆盖全部 100 个精讲词（词库共 ${G.vocab.length} 词）· 像看剧一样读台词，点高亮词看释义并直接记入复习进度</p></div>
   <div class="card" style="margin-bottom:16px"><div class="card-title-row"><h3>为什么这样学更牢</h3><span class="tag v">${done} / ${total} 集已全掌握</span></div>
-    <p style="font-size:13px;color:var(--muted);margin:0">孤立背 abate、acrimony、adamant 很容易混，放进「咖啡馆摊牌」这场戏里，谁说的、为什么生气、下一句接什么，都是记忆钩子。每集还附地道短语，顺手攒口语表达。默认词卡也已改为<b>乱序 + 挖空语境</b>，不再按字母表排。</p></div>
+    <p style="font-size:13px;color:var(--muted);margin:0">孤立背 abate、admonish、anachronism 很容易混，放进剧情对白里，谁说的、为什么这么讲、下一句接什么，都是记忆钩子。15 集词汇已按<b>真实单词首字母彻底打散</b>，每集内部相邻不同字母，不再出现一整列 a 开头；背词卡与词库总览默认也都是<b>乱序</b>。</p></div>
   <div class="scene-grid">${SCENES.map(s=>{
     const m=sceneMasteredCount(s), pct=Math.round(m/s.words.length*100);
     return `<a class="scene-card" href="#/scenes?id=${s.id}">
@@ -871,7 +876,8 @@ function runSearch(k){
   if(k){
     G.vocab.forEach(v=>{ if(v.word.toLowerCase().indexOf(k)>=0||v.def.indexOf(k)>=0||(v.en||'').toLowerCase().indexOf(k)>=0||(v.syn||[]).join(' ').toLowerCase().indexOf(k)>=0) items.push({kind:'单词',title:v.word+' · '+v.def+'（L'+v.list+'·U'+v.unit+'）',href:'#/vocab?word='+v.id}); });
   }else{
-    G.vocab.filter(v=>v.tier==='core').slice(0,12).forEach(v=>items.push({kind:'单词',title:v.word+' · '+v.def,href:'#/vocab?word='+v.id}));
+    const wh=w=>{ let h=2166136261; for(let i=0;i<w.length;i++){ h^=w.charCodeAt(i); h=Math.imul(h,16777619); } return h>>>0; };
+    G.vocab.filter(v=>v.tier==='core').sort((a,b)=>wh(a.word)-wh(b.word)).slice(0,12).forEach(v=>items.push({kind:'单词',title:v.word+' · '+v.def,href:'#/vocab?word='+v.id}));
   }
   G.questions.forEach(q=>{ if(k&&(q.stem.toLowerCase().indexOf(k)>=0||q.topic.indexOf(k)>=0)) items.push({kind:'题目',title:q.id.toUpperCase()+' · '+q.stem.slice(0,60),href:'#/drill?q='+q.id}); });
   SEARCH_ITEMS=items.slice(0,30); SEARCH_IDX=0; renderSearchResults();
@@ -926,11 +932,11 @@ function bindView(){
   $$('[data-flash-grade]',v).forEach(b=>b.onclick=()=>flashGrade(Number(b.dataset.flashGrade)));
   /* 词库总览 */
   $$('[data-wb-list]',v).forEach(b=>b.onclick=()=>{ UI.wordbank.list=UI.wordbank.list===b.dataset.wbList?'all':b.dataset.wbList; UI.wordbank.unit='all'; UI.wordbank.page=0; render(); });
-  [['#wbList','list'],['#wbUnit','unit'],['#wbTier','tier'],['#wbStatus','status']].forEach(it=>{
+  [['#wbList','list'],['#wbUnit','unit'],['#wbTier','tier'],['#wbStatus','status'],['#wbSort','sort']].forEach(it=>{
     const el=$(it[0],v); if(el) el.onchange=e=>{ UI.wordbank[it[1]]=e.target.value; UI.wordbank.page=0; render(); };
   });
   if($('#wbQuery',v)) $('#wbQuery',v).oninput=e=>{ UI.wordbank.q=e.target.value; UI.wordbank.page=0; const pos=e.target.selectionStart; render(); const el=$('#wbQuery'); if(el){ el.focus(); el.setSelectionRange(pos,pos); } };
-  if($('#wbReset',v)) $('#wbReset',v).onclick=()=>{ UI.wordbank={list:'all',unit:'all',tier:'all',status:'all',q:'',page:0}; render(); };
+  if($('#wbReset',v)) $('#wbReset',v).onclick=()=>{ UI.wordbank={list:'all',unit:'all',tier:'all',status:'all',q:'',sort:'shuffle',page:0}; render(); };
   if($('#wbPrev',v)) $('#wbPrev',v).onclick=()=>{ UI.wordbank.page=Math.max(0,UI.wordbank.page-1); render(); };
   if($('#wbNext',v)) $('#wbNext',v).onclick=()=>{ UI.wordbank.page++; render(); };
   if($('#revealBtn',v)) $('#revealBtn',v).onclick=()=>{ UI.vocabRevealed=true; UI.reviewRevealed=true; render(); };
