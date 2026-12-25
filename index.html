@@ -1,0 +1,110 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="light">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>GRE 冲刺系统 · 单词 / 刷题 / 讲解</title>
+<meta name="description" content="面向 27fall 港三新二商科申请的 GRE 全流程本地学习系统：间隔背单词、分科刷题、限时模考、错题本与逐题讲解。">
+<script>
+(function(){try{var q=new URLSearchParams(location.search).get('theme');var t=q||localStorage.getItem('gre.theme');if(t){document.documentElement.dataset.theme=t;}else if(window.matchMedia&&matchMedia('(prefers-color-scheme:dark)').matches){document.documentElement.dataset.theme='dark';}}catch(e){}})();
+</script>
+<script async src="https://cdn.jsdelivr.net/npm/@tencent-ai/workbuddy-analytics@latest/lib/analytics.global.js"></script>
+<link rel="stylesheet" href="assets/style.css">
+</head>
+<body>
+<div class="app" id="app">
+  <aside class="sidebar" id="sidebar">
+    <div class="brand">
+      <div class="brand-mark" aria-hidden="true">
+        <svg viewBox="0 0 48 48" fill="none"><rect x="7" y="9" width="34" height="30" rx="4" stroke="currentColor" stroke-width="2"/><path d="M14 18h20M14 25h13M14 32h17" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><circle cx="34" cy="31" r="5" stroke="currentColor" stroke-width="2"/></svg>
+      </div>
+      <div class="brand-text">
+        <strong>GRE SPRINT</strong>
+        <span id="brandSub">自适应备考系统</span>
+      </div>
+    </div>
+
+    <div class="countdown-card" id="countdownCard">
+      <div class="countdown-num" id="countdownNum">21</div>
+      <div class="countdown-label">天后首考<br><span id="countdownDate">2027-01-15</span></div>
+    </div>
+
+    <nav class="nav" id="mainNav">
+      <a href="#/dashboard" data-view="dashboard"><span class="nav-ico">◈</span>学习总览</a>
+      <a href="#/vocab" data-view="vocab"><span class="nav-ico">Aa</span>间隔背单词<span class="badge" id="vocabBadge" hidden>0</span></a>
+      <a href="#/drill" data-view="drill"><span class="nav-ico">✎</span>专题刷题</a>
+      <a href="#/exams" data-view="exams"><span class="nav-ico">▤</span>限时模拟考</a>
+      <a href="#/review" data-view="review"><span class="nav-ico">↻</span>间隔复习<span class="badge" id="reviewBadge" hidden>0</span></a>
+      <a href="#/wrong" data-view="wrong"><span class="nav-ico">↺</span>错题本<span class="badge" id="wrongBadge" hidden>0</span></a>
+      <a href="#/lessons" data-view="lessons"><span class="nav-ico">▦</span>知识讲解</a>
+      <a href="#/formulas" data-view="formulas"><span class="nav-ico">∑</span>公式速查</a>
+      <a href="#/plan" data-view="plan"><span class="nav-ico">⌗</span>动态学习计划</a>
+      <a href="#/config" data-view="config"><span class="nav-ico">⚙</span>学习配置<span class="tag" id="levelChip" style="margin-left:auto">L2</span></a>
+    </nav>
+
+    <div class="sidebar-foot">
+      <div class="timer" id="timer">
+        <div class="timer-face" id="timerFace">25:00</div>
+        <div class="timer-btns">
+          <button id="timerStart" title="开始/暂停">开始</button>
+          <button id="timerReset" title="重置">重置</button>
+        </div>
+      </div>
+      <div class="side-note">专注计时 · 25 分钟一轮</div>
+      <button class="reset-btn" id="resetBtn">清除本机学习记录</button>
+    </div>
+  </aside>
+
+  <div class="main-wrap">
+    <header class="topbar">
+      <button class="icon-btn menu-btn" id="menuBtn" aria-label="打开目录">
+        <svg viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h16" stroke="currentColor" stroke-width="1.8"/></svg>
+      </button>
+      <div class="crumbs" id="crumbs"></div>
+      <div class="topbar-spacer"></div>
+      <div class="top-progress" id="topProgress" title="全库完成度">
+        <span class="tp-label">进度</span>
+        <span class="tp-bar"><i id="tpBar"></i></span>
+        <span class="tp-val" id="tpVal">0%</span>
+      </div>
+      <button class="icon-btn" id="searchBtn" aria-label="全局搜索（Ctrl+K）">
+        <svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5" stroke="currentColor" stroke-width="1.8"/><path d="m16 16 4.5 4.5" stroke="currentColor" stroke-width="1.8"/></svg>
+      </button>
+      <button class="icon-btn" id="themeBtn" aria-label="切换主题">
+        <svg class="ico-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4" stroke="currentColor" stroke-width="1.8"/><path d="M12 2v2M12 20v2M2 12h2M20 12h2M5 5l1.5 1.5M17.5 17.5 19 19M19 5l-1.5 1.5M6.5 17.5 5 19" stroke="currentColor" stroke-width="1.6"/></svg>
+        <svg class="ico-moon" viewBox="0 0 24 24"><path d="M20 14.5A8 8 0 0 1 9.5 4 8.2 8.2 0 1 0 20 14.5Z" stroke="currentColor" stroke-width="1.8"/></svg>
+      </button>
+    </header>
+
+    <main id="view" class="view" tabindex="-1"></main>
+
+    <footer class="site-foot">
+      <span>GRE 冲刺系统 · 纯本地运行，数据保存在此浏览器</span>
+      <span>词汇 100 · 题目 60 · 讲解 14 节 · 目标分与周期可自适应调节</span>
+    </footer>
+  </div>
+</div>
+
+<div class="drawer-mask" id="drawerMask"></div>
+
+<div class="search-overlay" id="searchOverlay" hidden>
+  <div class="search-box" role="dialog" aria-modal="true" aria-label="全局搜索">
+    <div class="search-head">
+      <svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5" stroke="currentColor" stroke-width="1.8"/><path d="m16 16 4.5 4.5" stroke="currentColor" stroke-width="1.8"/></svg>
+      <input id="searchInput" type="search" placeholder="搜索单词、题目、讲解……" autocomplete="off" spellcheck="false">
+      <kbd>ESC</kbd>
+    </div>
+    <div class="search-results" id="searchResults"></div>
+    <div class="search-foot">↑↓ 选择 · Enter 打开 · Esc 关闭</div>
+  </div>
+</div>
+
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+<script src="assets/config-engine.js"></script>
+<script src="assets/data-vocab.js"></script>
+<script src="assets/data-questions.js"></script>
+<script src="assets/data-lessons.js"></script>
+<script src="assets/app.js"></script>
+</body>
+</html>
