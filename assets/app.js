@@ -25,7 +25,7 @@ function bumpDaily(k){ const t=todayISO(); ST.daily[t]=ST.daily[t]||{vocab:0,q:0
 function toast(msg){ const el=$('#toast'); el.textContent=msg; el.classList.add('show'); clearTimeout(toast._t); toast._t=setTimeout(()=>el.classList.remove('show'),2200); }
 function examDate(){ return (ST.plan&&ST.plan.examDate)||GC.addDays(todayISO(),21); }
 function prof(){ return GC.compute(ST.profile||DEFAULT.profile); }
-function vocabById(id){ return G.vocab.find(x=>x.id===id); }
+function vocabById(id){ return (G.vocabById&&G.vocabById[id])||G.vocab.find(x=>x.id===id); }
 function qById(id){ return G.questions.find(x=>x.id===id); }
 function lessonById(id){ return G.lessons.find(x=>x.id===id); }
 const SCENES=G.scenes||[];
@@ -84,6 +84,8 @@ function overallPct(){ return Math.round((masteredVocab()/G.vocab.length*0.5 + r
 const UI={
   view:'dashboard',
   vocabMode:'due', vocabQueue:[], vocabIdx:0, vocabRevealed:false, vocabDone:0,
+  flash:null, flashTick:null,
+  wordbank:{list:'all',unit:'all',tier:'all',status:'all',q:'',page:0},
   sceneId:null, sceneLine:0, sceneWord:null, sceneShowCn:true, sceneStep:false,
   drillFilter:{mode:'smart',section:'all',topic:'all',diff:'all'}, drillQueue:[], drillIdx:0, drillAnswered:false, drillSelected:null,
   exam:null, examResult:null, examTick:null,
@@ -97,7 +99,7 @@ const UI={
 /* ============================================================
    Chrome
    ============================================================ */
-const VIEW_NAMES={dashboard:'学习总览',vocab:'间隔背单词',scenes:'情景词场',drill:'专题刷题',exams:'限时模拟考',review:'间隔复习',wrong:'错题本',lessons:'知识讲解',formulas:'公式速查',plan:'动态学习计划',config:'学习配置'};
+const VIEW_NAMES={dashboard:'学习总览',vocab:'间隔背单词',wordbank:'词库总览',scenes:'情景词场',drill:'专题刷题',exams:'限时模拟考',review:'间隔复习',wrong:'错题本',lessons:'知识讲解',formulas:'公式速查',plan:'动态学习计划',config:'学习配置'};
 function refreshChrome(){
   const p=prof(), left=diffDays(todayISO(),examDate());
   $('#countdownNum').textContent=left>=0?left:0;
@@ -114,14 +116,18 @@ function refreshChrome(){
 }
 function go(hash){ location.hash=hash; }
 function route(){
-  stopExamTick();
+  stopExamTick(); stopFlashTick();
   const raw=(location.hash||'#/dashboard').replace(/^#\//,'');
   const parts=raw.split('?');
   UI.view=VIEW_NAMES[parts[0]]?parts[0]:'dashboard';
   const params={}; (parts[1]||'').split('&').filter(Boolean).forEach(p=>{ const kv=p.split('='); params[kv[0]]=decodeURIComponent(kv[1]||''); });
   if(UI.view==='vocab'){
-    if(params.word){ const v=vocabById(params.word); if(v){ UI.vocabMode='all'; UI.vocabQueue=[v.id]; UI.vocabIdx=0; UI.vocabRevealed=false; UI.vocabDone=0; } }
-    else if(UI.vocabQueue.length===1&&UI.vocabMode==='all'){ UI.vocabMode='due'; UI.vocabQueue=[]; UI.vocabIdx=0; UI.vocabRevealed=false; UI.vocabDone=0; }
+    if(params.mode==='flash'){ if(!UI.flash||UI.flash.done) startFlash(300); }
+    else {
+      UI.flash=null; stopFlashTick();
+      if(params.word){ const v=vocabById(params.word); if(v){ UI.vocabMode='all'; UI.vocabQueue=[v.id]; UI.vocabIdx=0; UI.vocabRevealed=false; UI.vocabDone=0; } }
+      else if(UI.vocabQueue.length===1&&UI.vocabMode==='all'){ UI.vocabMode='due'; UI.vocabQueue=[]; UI.vocabIdx=0; UI.vocabRevealed=false; UI.vocabDone=0; }
+    }
     if(!UI.vocabQueue.length){ UI.vocabQueue=buildVocabQueue(UI.vocabMode); UI.vocabIdx=0; UI.vocabRevealed=false; }
   }
   if(UI.view==='scenes'){
@@ -135,7 +141,7 @@ function route(){
   window.scrollTo(0,0);
 }
 function render(){
-  const f={dashboard:renderDashboard,vocab:renderVocab,scenes:renderScenes,drill:renderDrill,exams:renderExams,review:renderReview,wrong:renderWrong,lessons:renderLessons,formulas:renderFormulas,plan:renderPlan,config:renderConfig}[UI.view]||renderDashboard;
+  const f={dashboard:renderDashboard,vocab:renderVocab,wordbank:renderWordbank,scenes:renderScenes,drill:renderDrill,exams:renderExams,review:renderReview,wrong:renderWrong,lessons:renderLessons,formulas:renderFormulas,plan:renderPlan,config:renderConfig}[UI.view]||renderDashboard;
   $('#view').innerHTML=f();
   refreshChrome();
   bindView();
@@ -161,7 +167,7 @@ function renderDashboard(){
       <div class="plan-row"><div class="plan-date">① ${p.vocabM} min</div><div class="plan-body"><b><a href="#/scenes" style="color:var(--primary-text)">情景词场 → 间隔背单词</a></b><span>先读一集剧情对话建立语境，再按乱序学 <b>${p.vocabNew}</b> 个新词（词量随档位自动调节）</span></div></div>
       <div class="plan-row"><div class="plan-date">② ${p.mainM} min</div><div class="plan-body"><b><a href="#/drill" style="color:var(--primary-text)">专题刷题 · 智能推荐</a></b><span>今日 <b>${p.qCount}</b> 题，难度配比 基础 ${p.diffMix[0]}% / 中等 ${p.diffMix[1]}% / 拔高 ${p.diffMix[2]}%</span></div></div>
       <div class="plan-row"><div class="plan-date">③ ${p.reviewM} min</div><div class="plan-body"><b><a href="#/wrong" style="color:var(--primary-text)">错题本 / 间隔复习</a></b><span>清掉今日错题与到期词条；每 ${p.examEvery} 天安排一次限时模考</span></div></div>
-      <div class="btn-row" style="margin-top:12px"><a class="btn btn-sm" href="#/config">调整目标分 / 周期 / 难度</a><a class="btn btn-sm" href="#/plan">查看逐日计划</a></div>
+      <div class="btn-row" style="margin-top:12px"><a class="btn btn-sm" href="#/config">调整目标分 / 周期 / 难度</a><a class="btn btn-sm" href="#/plan">查看逐日计划</a><a class="btn btn-sm" href="#/vocab?mode=flash">5 小时快刷</a></div>
     </div>
     <div class="card"><div class="card-title-row"><h3>全库完成度</h3><span class="tag q">${overallPct()}%</span></div>
       <div class="progress-bar" style="margin-bottom:14px"><div class="progress-fill" style="width:${overallPct()}%"></div></div>
@@ -170,7 +176,7 @@ function renderDashboard(){
     </div>
   </div>
   <div class="grid grid-3">
-    <div class="card"><h3>内容规模</h3><p style="font-size:13px;color:var(--muted);margin:0">词汇 <b>${G.vocab.length}</b> 词 / ${SCENES.length} 集剧情对话全覆盖<br>题目 <b>${G.questions.length}</b> 道（填空 ${G.questions.filter(q=>q.type!=='reading'&&q.section==='verbal').length} · 阅读 ${G.questions.filter(q=>q.type==='reading').length} · 数学 ${G.questions.filter(q=>q.section==='quant').length}）<br>讲解 <b>${G.lessons.length}</b> 节 + 公式速查 ${G.formulas.length} 组</p></div>
+    <div class="card"><div class="card-title-row"><h3>内容规模</h3><a href="#/wordbank" style="font-size:12px;color:var(--primary-text)">浏览全部 →</a></div><p style="font-size:13px;color:var(--muted);margin:0">核心词库 <b>${G.vocab.length}</b> 词 · <b>10 List × 10 Unit</b>（每 List 约 307 词，字母全打散）<br>其中 <b>${(G.vocabMeta&&G.vocabMeta.core)||100}</b> 词为精讲卡（例句/同反义/助记）+ ${SCENES.length} 集情景对话全覆盖；其余 <b>${(G.vocabMeta&&G.vocabMeta.ext)||0}</b> 词为「英义 + 中义」核心卡<br>题目 <b>${G.questions.length}</b> 道 · 讲解 <b>${G.lessons.length}</b> 节 · 公式 ${G.formulas.length} 组</p></div>
     <div class="card"><h3>最近模拟考</h3>${lastExamHTML()}</div>
     <div class="card"><div class="card-title-row"><h3>今日情景推荐</h3><span class="tag v">沉浸式</span></div>${recommendSceneHTML()}</div>
   </div>`;
@@ -213,6 +219,13 @@ function buildVocabQueue(mode){
     ids=due.concat(news.slice(0,Math.max(0,quota-due.length)));
   }else if(mode==='new'){
     return mixNoAlphaCluster(G.vocab.filter(v=>!ST.vocab[v.id]).map(v=>v.id),seed).slice(0,quota);
+  }else if(/^L(\d+)U(\d+)$/.test(mode)){
+    const m=mode.match(/^L(\d+)U(\d+)$/), list=Number(m[1]), unit=Number(m[2]);
+    const all=G.vocab.filter(v=>v.list===list&&v.unit===unit);
+    const due=all.filter(v=>ST.vocab[v.id]&&ST.vocab[v.id].due<=t).map(v=>v.id);
+    const fresh=all.filter(v=>!ST.vocab[v.id]).map(v=>v.id);
+    const rest=all.filter(v=>ST.vocab[v.id]&&ST.vocab[v.id].due>t).map(v=>v.id);
+    ids=due.concat(fresh,rest);
   }else if(/^\d+$/.test(mode)){
     const list=Number(mode);
     const all=G.vocab.filter(v=>v.list===list);
@@ -236,33 +249,97 @@ function vocabContextHTML(v,front){
     <a class="ctx-link" href="#/scenes?id=${c.scene.id}">进入整集情景对话 →</a>
   </div>`;
 }
+const FLASH_PRESETS=[{min:300,label:'5 小时一轮'},{min:60,label:'60 分钟'},{min:30,label:'30 分钟'},{min:15,label:'15 分钟'}];
+function stopFlashTick(){ if(UI.flashTick){ clearInterval(UI.flashTick); UI.flashTick=null; } }
+function fmtFlashLeft(f){ const s=Math.max(0,Math.ceil((f.endAt-Date.now())/1000)); return String(Math.floor(s/60)).padStart(2,'0')+':'+String(s%60).padStart(2,'0'); }
+function startFlash(minutes){
+  stopFlashTick();
+  const min=minutes||300;
+  const ids=mixNoAlphaCluster(G.vocab.map(v=>v.id),Date.now()>>>0);
+  UI.flash={min:min,endAt:Date.now()+min*60*1000,queue:ids,idx:0,passed:0,again:[],known:0,fuzzy:0,forgot:0,done:false};
+  UI.flashTick=setInterval(()=>{
+    if(!UI.flash||UI.flash.done){ stopFlashTick(); return; }
+    const el=$('#flashClock'); if(el) el.textContent=fmtFlashLeft(UI.flash);
+    if(Date.now()>=UI.flash.endAt) finishFlash();
+  },1000);
+  render();
+}
+function finishFlash(){ stopFlashTick(); if(UI.flash){ UI.flash.done=true; render(); toast('快刷结束：已过 '+UI.flash.passed+' 词，待回炉 '+UI.flash.again.length+' 词'); } }
+function flashGrade(g){
+  const f=UI.flash; if(!f||f.done) return;
+  const id=f.queue[f.idx], t=todayISO();
+  const r=ST.vocab[id]||{box:0,due:t,reps:0,lapses:0};
+  if(g===1){ r.box=0; r.due=t; r.lapses++; f.forgot++; f.again.push(id); }
+  else if(g===2){ r.box=Math.max(0,r.box); r.due=t; f.fuzzy++; f.again.push(id); }
+  else { r.box=Math.min(5,r.box+1); r.due=addDays(t,INTERVALS[r.box]); f.known++; }
+  r.reps++; ST.vocab[id]=r; bumpDaily('vocab'); save();
+  f.idx++; f.passed++;
+  if(f.idx>=f.queue.length){
+    if(f.again.length){
+      f.queue=mixNoAlphaCluster(f.again,Date.now()>>>0); f.again=[]; f.idx=0;
+      toast('本轮扫完，'+f.queue.length+' 个模糊/忘记词进入回炉');
+    }else{ finishFlash(); return; }
+  }
+  if(Date.now()>=f.endAt){ finishFlash(); return; }
+  render();
+}
+function renderFlash(){
+  const f=UI.flash;
+  const head=`<div class="page-head"><h1 class="page-title">5 小时一轮 · 快刷模式</h1><p class="page-sub">参考「5 小时一轮」刷词法：只过英义 / 中义、不纠结拼写，模糊与忘记自动回炉，直到清空或倒计时结束</p></div>
+  <div class="chips"><button class="chip active" data-vocab-mode="__flash__">快刷一轮</button><button class="chip" data-flash-exit="1">← 返回标准精学</button>${FLASH_PRESETS.map(p=>`<button class="chip ${f.min===p.min?'active':''}" data-flash-start="${p.min}">${p.label}</button>`).join('')}</div>`;
+  if(f.done){
+    return head+`<div class="card empty"><strong>本轮快刷完成</strong><p>共过词 <b>${f.passed}</b> 个 · 认识 ${f.known} · 模糊 ${f.fuzzy} · 忘记 ${f.forgot} · 待回炉 ${f.again.length} 个</p><div class="btn-row" style="justify-content:center"><button class="btn btn-primary" data-flash-start="${f.min}">再来一轮（换顺序）</button><button class="btn" data-flash-exit="1">回到标准精学</button></div></div>`;
+  }
+  const v=vocabById(f.queue[f.idx]);
+  const pct=Math.round(f.passed/Math.max(1,G.vocab.length)*100);
+  return head+`<div class="vocab-stage">
+    <div class="flash-bar"><span>剩余 <b id="flashClock">${fmtFlashLeft(f)}</b></span><span>已过 <b>${f.passed}</b> / ${G.vocab.length}</span><span>认识 <b>${f.known}</b> · 模糊 <b>${f.fuzzy}</b> · 忘记 <b>${f.forgot}</b></span><span>回炉队列 <b>${f.again.length}</b></span></div>
+    <div class="progress-bar" style="margin-bottom:12px"><div class="progress-fill" style="width:${pct}%"></div></div>
+    <div class="vocab-card flash-card">
+      <div class="vocab-top"><span>List ${v.list} · Unit ${v.unit} · ${f.queue.length-f.idx} 词待过 · ${v.tier==='core'?'精讲词':'核心词'}</span><button class="btn btn-sm" id="speakBtn">朗读</button></div>
+      <div class="word">${esc(v.word)}</div>
+      <div class="phonetic">${esc(v.phonetic)} <span style="margin-left:8px">${esc(v.pos)}</span></div>
+      <div class="flash-def"><div class="def"><small>中义</small>${esc(v.def)}</div>${v.en?`<div class="kv"><b>英义</b>${esc(v.en)}</div>`:''}</div>
+      <div class="vocab-actions">
+        <button class="btn" data-flash-grade="1">1 · 忘记（回炉）</button>
+        <button class="btn" data-flash-grade="2">2 · 模糊（回炉）</button>
+        <button class="btn btn-primary" data-flash-grade="3">3 · 认识</button>
+      </div>
+    </div>
+    <div class="kbd-hint">1 忘记 · 2 模糊 · 3 认识 · 无需翻面，快速建立英义与词义的条件反射</div>
+  </div>`;
+}
 function renderVocab(){
+  if(UI.flash) return renderFlash();
   const queue=UI.vocabQueue;
   if(!queue.length || UI.vocabIdx>=queue.length){
     return `<div class="page-head"><h1 class="page-title">间隔背单词</h1></div>${vocabChips()}
-    <div class="card empty"><strong>本轮已完成</strong><p>本轮处理了 ${UI.vocabDone} 个词。换一种情景或档位继续，也可以进入「间隔复习」。</p><div class="btn-row" style="justify-content:center"><button class="btn btn-primary" data-act="vocab-restart">再来一轮（换个顺序）</button><a class="btn" href="#/scenes">看情景词场</a></div></div>`;
+    <div class="card empty"><strong>本轮已完成</strong><p>本轮处理了 ${UI.vocabDone} 个词。换一种情景或档位继续，也可以进入「词库总览」或「5 小时快刷」。</p><div class="btn-row" style="justify-content:center"><button class="btn btn-primary" data-act="vocab-restart">再来一轮（换个顺序）</button><button class="btn" data-flash-start="300">5 小时快刷</button><a class="btn" href="#/wordbank">浏览全部 ${G.vocab.length} 词</a></div></div>`;
   }
   const v=vocabById(queue[UI.vocabIdx]);
   const rec=ST.vocab[v.id];
   const lst=G.vocabLists.find(l=>l.id===v.list);
   const c=sceneByWord[v.id];
+  const core=v.tier==='core';
   const pct=Math.round(UI.vocabIdx/Math.max(1,queue.length)*100);
-  return `<div class="page-head"><h1 class="page-title">间隔背单词 · 乱序语境版</h1><p class="page-sub">SM-2 间隔重复（1 / 3 / 7 / 15 / 30 天）· 默认乱序不按字母排，每个词都带真实剧情语境</p></div>
+  return `<div class="page-head"><h1 class="page-title">间隔背单词 · 3071 词乱序语境版</h1><p class="page-sub">SM-2 间隔重复（1 / 3 / 7 / 15 / 30 天）· 10 List × 10 Unit 全字母打散，100 精讲词带例句 / 同反义 / 情景语境，其余为英义 + 中义核心卡</p></div>
   ${vocabChips()}
   <div class="vocab-stage">
     <div class="progress-bar" style="margin-bottom:12px"><div class="progress-fill" style="width:${pct}%"></div></div>
     <div class="vocab-card">
-      <div class="vocab-top"><span>${c?'▷ '+esc(c.scene.title):esc(lst?lst.name:'List '+v.list)} · 第 ${UI.vocabIdx+1} / ${queue.length} 词 · ${rec?'已练 '+rec.reps+' 次':'新词'}</span><button class="btn btn-sm" id="speakBtn">朗读</button></div>
+      <div class="vocab-top"><span>${c?'▷ '+esc(c.scene.title):esc(lst?lst.name:'List '+v.list)} · List ${v.list} Unit ${v.unit} · 第 ${UI.vocabIdx+1} / ${queue.length} 词 · ${rec?'已练 '+rec.reps+' 次':'新词'}</span><button class="btn btn-sm" id="speakBtn">朗读</button></div>
       ${vocabContextHTML(v,true)}
       <div class="word">${esc(v.word)}</div>
-      <div class="phonetic">${esc(v.phonetic)} <span style="margin-left:8px">${esc(v.pos)}</span></div>
+      <div class="phonetic">${esc(v.phonetic)} <span style="margin-left:8px">${esc(v.pos)}</span> <span class="tag ${core?'v':'q'}" style="margin-left:8px">${core?'精讲卡':'核心卡'}</span></div>
       <div class="vocab-back" id="vocabBack" ${UI.vocabRevealed?'':'hidden'}>
         <div class="def"><small>${esc(v.pos)}</small>${esc(v.def)}</div>
-        <div class="kv"><b>同义</b>${v.syn.map(esc).join(' · ')}</div>
-        <div class="kv"><b>反义</b>${v.ant.map(esc).join(' · ')}</div>
+        ${v.en?`<div class="kv"><b>英义</b>${esc(v.en)}</div>`:''}
+        ${core&&v.syn.length?`<div class="kv"><b>同义</b>${v.syn.map(esc).join(' · ')}</div>`:''}
+        ${core&&v.ant.length?`<div class="kv"><b>反义</b>${v.ant.map(esc).join(' · ')}</div>`:''}
         ${vocabContextHTML(v,false)}
-        <div class="example">${esc(v.sentence)}<span class="cn">${esc(v.cn)}</span></div>
-        <div class="kv" style="margin-top:12px"><b>助记</b>${esc(v.tip)}</div>
+        ${core&&v.sentence?`<div class="example">${esc(v.sentence)}<span class="cn">${esc(v.cn)}</span></div>`:''}
+        ${core&&v.tip?`<div class="kv" style="margin-top:12px"><b>助记</b>${esc(v.tip)}</div>`:''}
+        ${!core?`<div class="kv" style="margin-top:12px;color:var(--faint)">核心卡按「先记英文语义 → 再记中文异义 → 刷牙式多轮」推进；想看完整例句与地道表达，可去「情景词场」或点上方搜索该词。</div>`:''}
       </div>
       <div class="vocab-actions" id="vocabActions">
         ${UI.vocabRevealed?`<button class="btn" data-grade="1">1 · 忘记</button><button class="btn" data-grade="2">2 · 模糊</button><button class="btn btn-primary" data-grade="3">3 · 记住</button>`:`<button class="btn btn-primary" id="revealBtn">显示释义（空格）</button>`}
@@ -274,10 +351,15 @@ function renderVocab(){
 function vocabChips(){
   const items=[{id:'due',name:'到期 + '+prof().vocabNew+' 新词（乱序）'},{id:'new',name:'仅 '+prof().vocabNew+' 新词（乱序）'}].concat(G.vocabLists.map(l=>({id:String(l.id),name:'List '+l.id})),[{id:'all',name:'全部 '+G.vocab.length+' 词（乱序）'}]);
   const sel=UI.vocabMode.indexOf('scene:')===0?UI.vocabMode.slice(6):'';
-  return '<div class="chips">'+items.map(i=>`<button class="chip ${UI.vocabMode===i.id?'active':''}" data-vocab-mode="${i.id}">${esc(i.name)}</button>`).join('')+'</div>'
+  const lu=UI.vocabMode.match(/^L(\d+)U(\d+)$/);
+  const curList=lu?Number(lu[1]):(/^\d+$/.test(UI.vocabMode)?Number(UI.vocabMode):0);
+  return '<div class="chips">'+items.map(i=>`<button class="chip ${UI.vocabMode===i.id?'active':''}" data-vocab-mode="${i.id}">${esc(i.name)}</button>`).join('')+`<button class="chip" data-flash-start="300">⚡ 5 小时快刷</button></div>`
+    +'<div class="chips scene-picker"><span class="picker-label">按 List / Unit 打卡：</span><select id="vocabUnitSelect" class="btn btn-sm"><option value="">选择 List + Unit…</option>'+(curList?Array.from({length:10},(_,i)=>`<option value="L${curList}U${i+1}" ${UI.vocabMode==='L'+curList+'U'+(i+1)?'selected':''}>List ${curList} · Unit ${i+1}</option>`).join(''):'')+'</select>'+(curList?`<span class="tag q">当前 List ${curList}</span>`:'<span style="font-size:12px;color:var(--faint)">先选一个 List，再选 Unit</span>')+'</div>'
     +'<div class="chips scene-picker"><span class="picker-label">▷ 按情景剧集学：</span><select id="vocabSceneSelect" class="btn btn-sm"><option value="">选择一集…</option>'+SCENES.map(s=>`<option value="${s.id}" ${sel===s.id?'selected':''}>S${String(s.num).padStart(2,'0')} · ${esc(s.title)}</option>`).join('')+'</select>'+(sel?'<span class="tag v">按台词顺序 · 完整语境</span>':'')+'</div>';
 }
 function setVocabMode(mode){
+  if(mode==='__flash__'){ startFlash(UI.flash?UI.flash.min:300); return; }
+  UI.flash=null; stopFlashTick();
   ST.vocabRound=(ST.vocabRound||0)+1; save();
   UI.vocabMode=mode; UI.vocabQueue=buildVocabQueue(mode); UI.vocabIdx=0; UI.vocabRevealed=false; UI.vocabDone=0; render();
 }
@@ -303,6 +385,78 @@ function speakCurrent(){
 /* ============================================================
    Scenes · 情景词场（美剧式连续对话沉浸式学词）
    ============================================================ */
+/* ============================================================
+   Wordbank · 3071 词全库总览与筛选
+   ============================================================ */
+function vocabStatus(v){
+  const r=ST.vocab[v.id];
+  if(!r) return 'new';
+  if(r.box>=3) return 'mastered';
+  return 'learning';
+}
+function renderWordbank(){
+  const F=UI.wordbank;
+  const total=G.vocab.length;
+  const mastered=G.vocab.filter(v=>vocabStatus(v)==='mastered').length;
+  const learning=G.vocab.filter(v=>vocabStatus(v)==='learning').length;
+  const fresh=total-mastered-learning;
+  let list=G.vocab;
+  if(F.list!=='all') list=list.filter(v=>v.list===Number(F.list));
+  if(F.unit!=='all') list=list.filter(v=>v.unit===Number(F.unit));
+  if(F.tier!=='all') list=list.filter(v=>v.tier===F.tier);
+  if(F.status!=='all') list=list.filter(v=>vocabStatus(v)===F.status);
+  if(F.q.trim()){
+    const k=F.q.trim().toLowerCase();
+    list=list.filter(v=>v.word.toLowerCase().indexOf(k)>=0||v.def.indexOf(k)>=0||(v.en||'').toLowerCase().indexOf(k)>=0);
+  }
+  const per=30, pages=Math.max(1,Math.ceil(list.length/per));
+  F.page=Math.min(F.page,pages-1);
+  const slice=list.slice(F.page*per,F.page*per+per);
+  const sel=(id,val,opts)=>`<select id="${id}" class="btn btn-sm">${opts.map(o=>`<option value="${o[0]}" ${String(val)===String(o[0])?'selected':''}>${esc(o[1])}</option>`).join('')}</select>`;
+  const listOpts=[['all','全部 List']].concat(G.vocabLists.map(l=>[String(l.id),'List '+l.id+'（约 307 词）']));
+  const unitOpts=[['all','全部 Unit']].concat(Array.from({length:10},(_,i)=>[String(i+1),'Unit '+(i+1)]));
+  return `<div class="page-head"><h1 class="page-title">词库总览 · ${total} 词</h1>
+    <p class="page-sub">基于开源 GRE3000 核心词表（3041 条）与 ${(G.vocabMeta&&G.vocabMeta.core)||100} 精讲词合并去重；按《GRE核心词汇一本通》10 List × 10 Unit 编排，每个 List 内字母全打散</p></div>
+  <div class="grid grid-3" style="margin-bottom:16px">
+    <div class="card"><h3>三天一个 List（王乐《一本通》节奏）</h3><p style="font-size:12.5px;color:var(--muted);margin:0">Day 1 看英义 + 中义背诵 · Day 2 看异义 / 例句 / 练习 · Day 3 复习同反义词。每个 List 约 307 词、10 个 Unit，可对照 B 站 83 集讲解逐个推进。</p></div>
+    <div class="card"><h3>5 小时一轮（快刷法）</h3><p style="font-size:12.5px;color:var(--muted);margin:0">只过英义与中义，不纠结拼写；模糊与忘记自动回炉，多轮收紧。点 <a href="#/vocab?mode=flash" style="color:var(--primary-text)">⚡ 5 小时快刷</a> 进入。</p></div>
+    <div class="card"><h3>精讲 / 核心双层卡</h3><p style="font-size:12.5px;color:var(--muted);margin:0">已掌握 <b>${mastered}</b> · 学习中 <b>${learning}</b> · 未学 <b>${fresh}</b>。${(G.vocabMeta&&G.vocabMeta.core)||100} 张精讲卡含例句、同反义、助记与情景台词；其余 ${(G.vocabMeta&&G.vocabMeta.ext)||0} 张核心卡含英美音标、词性、中英释义。</p></div>
+  </div>
+  <div class="card" style="margin-bottom:16px"><div class="card-title-row"><h3>10 List 打卡进度</h3><span class="tag q">点 List 直达筛选</span></div>
+    <div class="wb-lists">${G.vocabLists.map(l=>{
+      const arr=G.vocab.filter(v=>v.list===l.id), m=arr.filter(v=>vocabStatus(v)==='mastered').length;
+      const pct=Math.round(m/Math.max(1,arr.length)*100);
+      return `<button class="wb-list ${String(F.list)===String(l.id)?'active':''}" data-wb-list="${l.id}"><div class="wb-list-head"><b>List ${l.id}</b><span>${m}/${arr.length}</span></div><div class="progress-bar" style="height:5px;margin:6px 0 0"><div class="progress-fill" style="width:${pct}%"></div></div></button>`;
+    }).join('')}</div>
+  </div>
+  <div class="card">
+    <div class="card-title-row"><h3>逐词检索</h3><span class="tag v">命中 ${list.length} 词</span></div>
+    <div class="chips" style="align-items:center">
+      ${sel('wbList',F.list,listOpts)}
+      ${sel('wbUnit',F.unit,unitOpts)}
+      ${sel('wbTier',F.tier,[['all','全部卡型'],['core','精讲卡（100）'],['ext','核心卡']])}
+      ${sel('wbStatus',F.status,[['all','全部状态'],['new','未学'],['learning','学习中'],['mastered','已掌握']])}
+      <input id="wbQuery" type="search" class="btn btn-sm" style="min-width:180px" placeholder="搜单词 / 中义 / 英义" value="${esc(F.q)}">
+      ${F.list!=='all'||F.unit!=='all'||F.tier!=='all'||F.status!=='all'||F.q?`<button class="btn btn-sm" id="wbReset">重置</button>`:''}
+      ${F.list!=='all'?`<a class="btn btn-primary btn-sm" href="#/vocab?mode=${F.list}">背 List ${F.list} →</a>`:''}
+    </div>
+    <div class="wb-table">
+      <div class="wb-row wb-head"><span>单词</span><span>音标 / 词性</span><span>中文释义</span><span>英文释义</span><span>位置</span><span>状态</span></div>
+      ${slice.length?slice.map(v=>{ const st=vocabStatus(v); return `<div class="wb-row">
+        <span><a href="#/vocab?word=${v.id}" class="wb-word">${esc(v.word)}</a>${v.tier==='core'?'<em class="wb-core">精讲</em>':''}</span>
+        <span class="wb-muted">${esc(v.phonetic)} ${esc(v.pos)}</span>
+        <span>${esc(v.def)}</span>
+        <span class="wb-muted">${esc(v.en||'—')}</span>
+        <span class="wb-muted">L${v.list}·U${v.unit}</span>
+        <span><span class="tag ${st==='mastered'?'d1':st==='learning'?'d2':''}">${st==='mastered'?'已掌握':st==='learning'?'学习中':'未学'}</span></span>
+      </div>`; }).join(''):'<div class="empty" style="padding:28px">没有符合条件的词</div>'}
+    </div>
+    <div class="btn-row" style="justify-content:space-between;margin-top:14px">
+      <span style="font-size:12px;color:var(--muted)">第 ${F.page+1} / ${pages} 页 · 共 ${list.length} 词</span>
+      <div class="btn-row"><button class="btn btn-sm" id="wbPrev" ${F.page<=0?'disabled':''}>上一页</button><button class="btn btn-sm" id="wbNext" ${F.page>=pages-1?'disabled':''}>下一页</button></div>
+    </div>
+  </div>`;
+}
 function sceneMasteredCount(s){ return s.words.filter(w=>ST.vocab[w]&&ST.vocab[w].box>=3).length; }
 function renderScenes(){
   if(!UI.sceneId) return renderSceneList();
@@ -694,7 +848,7 @@ function renderConfig(){
       </div>
       <div class="card"><h3>档位阶梯说明</h3>
         ${lvls.map(l=>`<div class="plan-row" style="${l.id===p.level.id?'background:var(--primary-soft);border-radius:6px;padding-left:8px;padding-right:8px':''}"><div class="plan-date">${l.id} ${l.id===p.level.id?'●':''}</div><div class="plan-body"><b>${esc(l.name)}</b><span>新词 ${l.vocabNew} · 刷题 ${l.qCount} · 难度 ${l.diffMix.join('/')} · 每 ${l.examEvery} 天模考</span></div></div>`).join('')}
-        <p style="font-size:11.5px;color:var(--faint);margin:12px 0 0">说明：内置题库 100 词 / 60 题，用于方法训练与节奏演练；冲刺阶段请配合 ETS 官方 OG、POWERPREP 真题扩充题量。</p>
+        <p style="font-size:11.5px;color:var(--faint);margin:12px 0 0">说明：内置核心词库 3071 词（10 List × 10 Unit）、情景台词与精讲卡；题库 60 题用于方法训练与节奏演练，冲刺阶段请配合 ETS 官方 OG、POWERPREP 真题扩充题量。</p>
       </div>
     </div>
   </div>`;
@@ -713,9 +867,13 @@ function runSearch(k){
     const hay=(s.title+' '+s.en+' '+s.tag+' '+s.setting+' '+s.lines.map(l=>renderLineEn(l,true)+' '+l.cn).join(' ')).toLowerCase();
     if(!k||s.title.indexOf(k)>=0||hay.indexOf(k)>=0) items.push({kind:'情景',title:'S'+String(s.num).padStart(2,'0')+' · '+s.title+'（'+s.words.length+' 词）',href:'#/scenes?id='+s.id});
   });
-  G.vocab.forEach(v=>{ if(!k||v.word.toLowerCase().indexOf(k)>=0||v.def.indexOf(k)>=0||v.syn.join(' ').toLowerCase().indexOf(k)>=0) items.push({kind:'单词',title:v.word+' · '+v.def,href:'#/vocab?word='+v.id}); });
-  G.questions.forEach(q=>{ if(k&&(q.stem.toLowerCase().indexOf(k)>=0||q.topic.indexOf(k)>=0)) items.push({kind:'题目',title:q.id.toUpperCase()+' · '+q.stem.slice(0,60),href:'#/drill?q='+q.id}); });
   G.lessons.forEach(l=>{ if(!k||l.title.indexOf(k)>=0||l.cat.indexOf(k)>=0||l.sub.indexOf(k)>=0) items.push({kind:'讲解',title:l.title,href:'#/lessons?id='+l.id}); });
+  if(k){
+    G.vocab.forEach(v=>{ if(v.word.toLowerCase().indexOf(k)>=0||v.def.indexOf(k)>=0||(v.en||'').toLowerCase().indexOf(k)>=0||(v.syn||[]).join(' ').toLowerCase().indexOf(k)>=0) items.push({kind:'单词',title:v.word+' · '+v.def+'（L'+v.list+'·U'+v.unit+'）',href:'#/vocab?word='+v.id}); });
+  }else{
+    G.vocab.filter(v=>v.tier==='core').slice(0,12).forEach(v=>items.push({kind:'单词',title:v.word+' · '+v.def,href:'#/vocab?word='+v.id}));
+  }
+  G.questions.forEach(q=>{ if(k&&(q.stem.toLowerCase().indexOf(k)>=0||q.topic.indexOf(k)>=0)) items.push({kind:'题目',title:q.id.toUpperCase()+' · '+q.stem.slice(0,60),href:'#/drill?q='+q.id}); });
   SEARCH_ITEMS=items.slice(0,30); SEARCH_IDX=0; renderSearchResults();
 }
 function renderSearchResults(){
@@ -762,6 +920,19 @@ function bindView(){
     };
   }
   $$('[data-vocab-mode]',v).forEach(b=>b.onclick=()=>setVocabMode(b.dataset.vocabMode));
+  if($('#vocabUnitSelect',v)) $('#vocabUnitSelect',v).onchange=e=>{ if(e.target.value) setVocabMode(e.target.value); };
+  $$('[data-flash-start]',v).forEach(b=>b.onclick=()=>startFlash(Number(b.dataset.flashStart)));
+  $$('[data-flash-exit]',v).forEach(b=>b.onclick=()=>setVocabMode('due'));
+  $$('[data-flash-grade]',v).forEach(b=>b.onclick=()=>flashGrade(Number(b.dataset.flashGrade)));
+  /* 词库总览 */
+  $$('[data-wb-list]',v).forEach(b=>b.onclick=()=>{ UI.wordbank.list=UI.wordbank.list===b.dataset.wbList?'all':b.dataset.wbList; UI.wordbank.unit='all'; UI.wordbank.page=0; render(); });
+  [['#wbList','list'],['#wbUnit','unit'],['#wbTier','tier'],['#wbStatus','status']].forEach(it=>{
+    const el=$(it[0],v); if(el) el.onchange=e=>{ UI.wordbank[it[1]]=e.target.value; UI.wordbank.page=0; render(); };
+  });
+  if($('#wbQuery',v)) $('#wbQuery',v).oninput=e=>{ UI.wordbank.q=e.target.value; UI.wordbank.page=0; const pos=e.target.selectionStart; render(); const el=$('#wbQuery'); if(el){ el.focus(); el.setSelectionRange(pos,pos); } };
+  if($('#wbReset',v)) $('#wbReset',v).onclick=()=>{ UI.wordbank={list:'all',unit:'all',tier:'all',status:'all',q:'',page:0}; render(); };
+  if($('#wbPrev',v)) $('#wbPrev',v).onclick=()=>{ UI.wordbank.page=Math.max(0,UI.wordbank.page-1); render(); };
+  if($('#wbNext',v)) $('#wbNext',v).onclick=()=>{ UI.wordbank.page++; render(); };
   if($('#revealBtn',v)) $('#revealBtn',v).onclick=()=>{ UI.vocabRevealed=true; UI.reviewRevealed=true; render(); };
   if($('#speakBtn',v)) $('#speakBtn',v).onclick=speakCurrent;
   $$('[data-grade]',v).forEach(b=>b.onclick=()=>gradeVocab(UI.vocabQueue[UI.vocabIdx],Number(b.dataset.grade)));
@@ -877,6 +1048,9 @@ document.addEventListener('keydown',e=>{
   if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='k'){ e.preventDefault(); openSearch(); return; }
   if(e.key==='Escape'){ closeSearch(); $('#sidebar').classList.remove('open'); $('#drawerMask').classList.remove('show'); return; }
   const tag=(e.target.tagName||'').toLowerCase(); if(tag==='input'||tag==='textarea'||!$('#searchOverlay').hidden) return;
+  if(UI.view==='vocab'&&UI.flash&&!UI.flash.done&&['1','2','3'].indexOf(e.key)>=0){
+    e.preventDefault(); flashGrade(Number(e.key)); return;
+  }
   if(UI.view==='vocab'&&UI.vocabQueue.length&&UI.vocabIdx<UI.vocabQueue.length){
     if(e.code==='Space'){ e.preventDefault(); UI.vocabRevealed=true; render(); }
     else if(UI.vocabRevealed&&['1','2','3'].indexOf(e.key)>=0){ e.preventDefault(); gradeVocab(UI.vocabQueue[UI.vocabIdx],Number(e.key)); }
